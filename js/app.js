@@ -111,6 +111,15 @@ function alqParse(x){
  const r=p.filter(t=>t!==h);
  return{id:x.id,f:x.f,v:x.v,empresa:r.length>1?r[0]:'',persona:r.length>1?r[1]:(r[0]||''),horas:h?h.replace(/ horas?$/,''):''};
 }
+/* Cualquier ingreso puede tener recibo. Si es de alquiler con formato, trae persona/empresa/horas;
+   si es uno anterior, se usa su descripción como concepto. */
+const recDe=x=>alqParse(x)||{id:x.id,f:x.f,v:x.v,persona:'',empresa:'',horas:'',concepto:x.d||'Ingreso',legacy:true};
+const fechaLarga=f=>new Date(f+'T12:00:00').toLocaleDateString('es-CO',{day:'numeric',month:'long',year:'numeric'});
+function reciboFilas(o){
+ const h=o.horas?o.horas+(+o.horas===1?' hora':' horas'):'';
+ return o.legacy?[['Concepto',o.concepto],['Fecha',fechaLarga(o.f)],['Valor pagado',cop(o.v)]]
+  :[['Recibido de',o.persona],['Empresa',o.empresa],['Concepto','Alquiler del auditorio'],['Fecha del alquiler',fechaLarga(o.f)],['Duración',h],['Valor pagado',cop(o.v)]].filter(r=>r[1]);
+}
 function letras(n){
  n=Math.round(n);if(!n)return 'cero';
  const U=['','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciséis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidós','veintitrés','veinticuatro','veinticinco','veintiséis','veintisiete','veintiocho','veintinueve'];
@@ -125,23 +134,59 @@ function letras(n){
  if(re)o.push(t(re));
  return o.join(' ')+(!mil&&!re?' de':'');
 }
+/* Dibuja el recibo como imagen PNG (sin librerías, funciona sin internet) para mandarlo por WhatsApp */
+function reciboPNG(o){
+ return new Promise(ok=>{
+  const W=900,P=56,serif='Georgia,"Times New Roman",serif',sans='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  const c=document.createElement('canvas'),x=c.getContext('2d');
+  const wrap=(t,w,f)=>{x.font=f;const out=[];let l='';String(t).split(' ').forEach(p=>{const n=l?l+' '+p:p;if(x.measureText(n).width>w&&l){out.push(l);l=p}else l=n});out.push(l);return out};
+  const filas=reciboFilas(o),VX=P+300,VW=W-P-VX,fv=`600 28px ${sans}`,fl=`26px ${sans}`;
+  const L=letras(o.v),letrasTxt=L[0].toUpperCase()+L.slice(1)+' pesos',lt=wrap(letrasTxt,W-2*P,fl);
+  const rows=filas.map(([k,v])=>({k,l:wrap(v,VW,fv)}));
+  let y=176;const ay=y+96,ly=ay+44,ry=ly+lt.length*34+22;
+  let yy=ry;const pos=rows.map(r=>{const t=yy;yy+=r.l.length*38+26;return t});
+  const sy=yy+90,H=sy+70;
+  c.width=W;c.height=H;
+  x.fillStyle='#fffdf9';x.fillRect(0,0,W,H);
+  x.fillStyle='#c4953f';x.fillRect(0,0,W,12);
+  x.textBaseline='alphabetic';
+  x.fillStyle='#1a2a2e';x.font=`600 54px ${serif}`;x.textAlign='left';x.fillText('Café Real',P,100);
+  x.fillStyle='#6a7b7f';x.font=`24px ${sans}`;x.fillText('Centro de Negocios · Auditorio',P,138);
+  x.textAlign='right';x.fillText('Recibo de pago',W-P,84);
+  x.fillStyle='#1a2a2e';x.font=`600 40px ${serif}`;x.fillText('N.º '+String(o.id||'').padStart(4,'0'),W-P,134);
+  x.fillStyle='#12303a';x.fillRect(P,160,W-2*P,3);
+  x.textAlign='center';x.fillStyle='#1a2a2e';x.font=`600 84px ${serif}`;x.fillText(cop(o.v),W/2,ay);
+  x.fillStyle='#6a7b7f';x.font=fl;lt.forEach((t,i)=>x.fillText(t,W/2,ly+i*34));
+  x.textAlign='left';
+  rows.forEach((r,i)=>{const t=pos[i];
+   x.fillStyle='#6a7b7f';x.font=fl;x.fillText(r.k,P,t+28);
+   x.fillStyle='#1a2a2e';x.font=fv;r.l.forEach((s,j)=>x.fillText(s,VX,t+28+j*38));
+   x.fillStyle='#e6e0d3';x.fillRect(P,t+r.l.length*38+10,W-2*P,2)});
+  x.fillStyle='#1a2a2e';x.fillRect(W*0.2,sy,W*0.6,2);
+  x.textAlign='center';x.fillStyle='#6a7b7f';x.font=fl;x.fillText('Recibí conforme',W/2,sy+36);
+  c.toBlob(b=>ok(b),'image/png');
+ });
+}
 function verRecibo(o){
- const d=document.createElement('dialog'),fl=new Date(o.f+'T12:00:00').toLocaleDateString('es-CO',{day:'numeric',month:'long',year:'numeric'});
- const fila=(k,v)=>v?`<tr><td class="mu" style="width:42%">${k}</td><td><b>${esc(v)}</b></td></tr>`:'';
+ const d=document.createElement('dialog'),n=String(o.id||'').padStart(4,'0');
  d.className='rb';
- d.innerHTML=`<div class="rc"><div class="rh"><div><div class="rm">Café Real</div><div class="mu">Centro de Negocios · Auditorio</div></div><div style="text-align:right"><div class="mu">Recibo de pago</div><div class="rn">N.º ${String(o.id||'').padStart(4,'0')}</div></div></div>
+ d.innerHTML=`<div class="rc"><div class="rh"><div><div class="rm">Café Real</div><div class="mu">Centro de Negocios · Auditorio</div></div><div style="text-align:right"><div class="mu">Recibo de pago</div><div class="rn">N.º ${n}</div></div></div>
  <div class="rv">${cop(o.v)}<small>${esc(letras(o.v))} pesos</small></div>
- <table>${fila('Recibido de',o.persona)}${fila('Empresa',o.empresa)}${fila('Concepto','Alquiler del auditorio')}${fila('Fecha del alquiler',fl)}${fila('Duración',o.horas?o.horas+(+o.horas===1?' hora':' horas'):'')}${fila('Valor pagado',cop(o.v))}</table>
+ <table>${reciboFilas(o).map(([k,v])=>`<tr><td class="mu" style="width:42%">${k}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table>
  <div class="rf"><span>Recibí conforme</span></div></div>
  <div class="bt" style="margin:18px 0 0"><button class="p" id="rp">Imprimir / Guardar PDF</button><button type="button" class="g" id="rw">Enviar por WhatsApp</button><button type="button" class="g" id="rx">Cerrar</button></div>`;
  document.body.appendChild(d);
+ const png=reciboPNG(o);
  $('#rx',d).onclick=()=>d.close();
- $('#rw',d).onclick=()=>{
-  const h=o.horas?o.horas+(+o.horas===1?' hora':' horas'):'';
-  const t=['*Café Real · Recibo de pago N.º '+String(o.id||'').padStart(4,'0')+'*','',
-   o.persona&&'Recibido de: '+o.persona,o.empresa&&'Empresa: '+o.empresa,'Concepto: Alquiler del auditorio','Fecha del alquiler: '+fl,h&&'Duración: '+h,
-   'Valor pagado: '+cop(o.v)+' ('+letras(o.v)+' pesos)','','Gracias por su pago.'].filter(x=>x!==''&&x!==undefined&&x!==false&&x!==null||x==='').join('\n');
-  window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank');
+ $('#rw',d).onclick=async()=>{
+  try{
+   const blob=await png,file=new File([blob],'recibo-'+n+'.png',{type:'image/png'});
+   if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:'Recibo N.º '+n,text:'Recibo N.º '+n+' · Café Real'})}catch(e){if(!e||e.name!=='AbortError')throw e}
+    return}
+   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+   toast('Imagen descargada. Adjúntala en WhatsApp');window.open('https://wa.me/','_blank');
+  }catch(err){alert('No se pudo preparar la imagen: '+(err&&err.message?err.message:err))}
  };
  $('#rp',d).onclick=()=>{document.body.classList.add('pr-rec');print()};
  addEventListener('afterprint',()=>document.body.classList.remove('pr-rec'),{once:true});
