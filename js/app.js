@@ -48,7 +48,7 @@ const iso=f=>f+'T00:00:00Z';
 const nomItem=x=>x.producto_nombre||x.nombre_producto||x.nombre||x.producto||x.descripcion||'';
 const prods=it=>{const o={};it.forEach(x=>{const r=o[x.n]=o[x.n]||{n:x.n,u:0,t:0};r.u+=x.u;r.t+=x.t});return Object.values(o).sort((a,b)=>b.u-a.u)};
 const limpia=()=>Object.keys(_c).forEach(k=>delete _c[k]);
-async function jr(t,m,o,id){const h={Accept:'application/json'};if(o)h['Content-Type']='application/json';const r=await fetch(AUD+t+'/'+(id??''),{method:m,headers:h,body:o?JSON.stringify(o):undefined});if(!r.ok){let x='';try{x=(await r.text()).slice(0,200)}catch{}throw new Error(t+' '+r.status+' '+x)}limpia()}
+async function jr(t,m,o,id){const h={Accept:'application/json'};if(o)h['Content-Type']='application/json';const r=await fetch(AUD+t+'/'+(id??''),{method:m,headers:h,body:o?JSON.stringify(o):undefined});if(!r.ok){let x='';try{x=(await r.text()).slice(0,200)}catch{}throw new Error(t+' '+r.status+' '+x)}limpia();try{return await r.json()}catch{return null}}
 const rIng=x=>({id:x.id,f:dia(x.fecha),v:+x.valor,d:x.descripcion||''});
 const rGas=x=>({...rIng(x),c:x.categoria,p:x.para});
 const DATA={
@@ -97,6 +97,75 @@ function abrirMov(t,o={}){
   try{if(g)await DATA.saveGasto({...b,c:$('#m3',d).value,p:$('#m4',d).value});else await DATA.saveIngreso(b);
   d.close();toast(g?'Gasto guardado':'Ingreso guardado');render()}catch(err){alert('No se pudo guardar: '+(err&&err.message?err.message:err))}};
  d.showModal();v.focus();
+}
+
+/* ===== RECIBOS DE ALQUILER DEL AUDITORIO =====
+   Cada recibo se guarda como un ingreso normal (tabla auditorio_ingresos), así suma en el saldo,
+   el Excel y el reporte. Los datos de la persona van en la descripción, con este formato:
+   «Alquiler auditorio · Empresa · Persona · 5 horas». El N.º de recibo es el id del ingreso. */
+const ALQ='Alquiler auditorio';
+const alqDesc=o=>[ALQ,o.empresa,o.persona,o.horas?o.horas+(+o.horas===1?' hora':' horas'):''].filter(Boolean).join(' · ');
+function alqParse(x){
+ if(!x||!String(x.d||'').startsWith(ALQ))return null;
+ const p=x.d.split(' · ').slice(1),h=p.find(t=>/ horas?$/.test(t));
+ const r=p.filter(t=>t!==h);
+ return{id:x.id,f:x.f,v:x.v,empresa:r.length>1?r[0]:'',persona:r.length>1?r[1]:(r[0]||''),horas:h?h.replace(/ horas?$/,''):''};
+}
+function letras(n){
+ n=Math.round(n);if(!n)return 'cero';
+ const U=['','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciséis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidós','veintitrés','veinticuatro','veinticinco','veintiséis','veintisiete','veintiocho','veintinueve'];
+ const D=['','','','treinta','cuarenta','cincuenta','sesenta','setenta','ochenta','noventa'];
+ const C=['','ciento','doscientos','trescientos','cuatrocientos','quinientos','seiscientos','setecientos','ochocientos','novecientos'];
+ const t=k=>{if(k===100)return 'cien';let s='';if(k>=100){s=C[Math.floor(k/100)];k%=100;if(!k)return s;s+=' '}
+  return k<30?s+U[k]:s+D[Math.floor(k/10)]+(k%10?' y '+U[k%10]:'')};
+ const ap=s=>s.replace(/veintiuno$/,'veintiún').replace(/uno$/,'un');
+ const mi=Math.floor(n/1e6),mil=Math.floor(n%1e6/1e3),re=n%1e3,o=[];
+ if(mi)o.push(mi===1?'un millón':ap(t(mi))+' millones');
+ if(mil)o.push(mil===1?'mil':ap(t(mil))+' mil');
+ if(re)o.push(t(re));
+ return o.join(' ')+(!mil&&!re?' de':'');
+}
+function verRecibo(o){
+ const d=document.createElement('dialog'),fl=new Date(o.f+'T12:00:00').toLocaleDateString('es-CO',{day:'numeric',month:'long',year:'numeric'});
+ const fila=(k,v)=>v?`<tr><td class="mu" style="width:42%">${k}</td><td><b>${esc(v)}</b></td></tr>`:'';
+ d.className='rb';
+ d.innerHTML=`<div class="rc"><div class="rh"><div><div class="rm">Café Real</div><div class="mu">Centro de Negocios · Auditorio</div></div><div style="text-align:right"><div class="mu">Recibo de pago</div><div class="rn">N.º ${String(o.id||'').padStart(4,'0')}</div></div></div>
+ <div class="rv">${cop(o.v)}<small>${esc(letras(o.v))} pesos</small></div>
+ <table>${fila('Recibido de',o.persona)}${fila('Empresa',o.empresa)}${fila('Concepto','Alquiler del auditorio')}${fila('Fecha del alquiler',fl)}${fila('Duración',o.horas?o.horas+(+o.horas===1?' hora':' horas'):'')}${fila('Valor pagado',cop(o.v))}</table>
+ <div class="rf"><span>Recibí conforme</span></div></div>
+ <div class="bt" style="margin:18px 0 0"><button class="p" id="rp">Imprimir / Guardar PDF</button><button type="button" class="g" id="rx">Cerrar</button></div>`;
+ document.body.appendChild(d);
+ $('#rx',d).onclick=()=>d.close();
+ $('#rp',d).onclick=()=>{document.body.classList.add('pr-rec');print()};
+ addEventListener('afterprint',()=>document.body.classList.remove('pr-rec'),{once:true});
+ d.onclose=()=>{d.remove();document.body.classList.remove('pr-rec')};
+ d.showModal();
+}
+function abrirRecibo(){
+ const d=document.createElement('dialog');
+ d.innerHTML=`<h2>Nuevo recibo de alquiler</h2><form id="rf">
+ <label>Persona que paga<input id="r1" autocomplete="off" placeholder="Ej: Santiago Martínez" required></label>
+ <label>Empresa (opcional)<input id="r2" autocomplete="off" placeholder="Ej: Amazon Sebastián services"></label>
+ <label>Valor<input id="r3" inputmode="numeric" autocomplete="off" placeholder="0" required></label>
+ <label>Fecha del alquiler<input type="date" id="r4" value="${diaDef(mes())}" required></label>
+ <label>Horas<input id="r5" inputmode="decimal" autocomplete="off" placeholder="Ej: 5"></label>
+ <div class="bt" style="margin:8px 0 0"><button class="p" id="rs">Guardar y ver recibo</button><button type="button" class="g" id="rc">Cancelar</button></div></form>`;
+ document.body.appendChild(d);
+ const v=$('#r3',d);
+ v.oninput=()=>{const n=v.value.replace(/\D/g,'');v.value=n?(+n).toLocaleString('es-CO'):''};
+ $('#rc',d).onclick=()=>d.close();
+ d.onclose=()=>d.remove();
+ $('#rf',d).onsubmit=async e=>{e.preventDefault();
+  const val=+v.value.replace(/\D/g,'');if(!val){v.focus();return}
+  const h=$('#r5',d).value.trim().replace(',','.'),o={persona:$('#r1',d).value.trim(),empresa:$('#r2',d).value.trim(),v:val,f:$('#r4',d).value,horas:h&&+h>0?String(+h):''};
+  const b=$('#rs',d);b.disabled=true;
+  try{
+   const res=await DATA.saveIngreso({f:o.f,v:o.v,d:alqDesc(o)});
+   let id=res&&res.id;
+   if(!id){const c=(await DATA.ingresos()).filter(x=>x.f===o.f&&x.v===o.v&&x.d===alqDesc(o)).sort((a,b)=>b.id-a.id)[0];id=c&&c.id}
+   d.close();toast('Recibo guardado como ingreso');render();verRecibo({...o,id});
+  }catch(err){b.disabled=false;alert('No se pudo guardar: '+(err&&err.message?err.message:err))}};
+ d.showModal();$('#r1',d).focus();
 }
 
 function cambiaMes(n){const[y,m]=mes().split('-').map(Number),d=new Date(y,m-1+n,1);localStorage.setItem('cr_mes',d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'));$('#mt').textContent=mesTxt(mes());render()}
