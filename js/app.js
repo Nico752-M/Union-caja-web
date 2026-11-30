@@ -133,9 +133,16 @@ function verRecibo(o){
  <div class="rv">${cop(o.v)}<small>${esc(letras(o.v))} pesos</small></div>
  <table>${fila('Recibido de',o.persona)}${fila('Empresa',o.empresa)}${fila('Concepto','Alquiler del auditorio')}${fila('Fecha del alquiler',fl)}${fila('Duración',o.horas?o.horas+(+o.horas===1?' hora':' horas'):'')}${fila('Valor pagado',cop(o.v))}</table>
  <div class="rf"><span>Recibí conforme</span></div></div>
- <div class="bt" style="margin:18px 0 0"><button class="p" id="rp">Imprimir / Guardar PDF</button><button type="button" class="g" id="rx">Cerrar</button></div>`;
+ <div class="bt" style="margin:18px 0 0"><button class="p" id="rp">Imprimir / Guardar PDF</button><button type="button" class="g" id="rw">Enviar por WhatsApp</button><button type="button" class="g" id="rx">Cerrar</button></div>`;
  document.body.appendChild(d);
  $('#rx',d).onclick=()=>d.close();
+ $('#rw',d).onclick=()=>{
+  const h=o.horas?o.horas+(+o.horas===1?' hora':' horas'):'';
+  const t=['*Café Real · Recibo de pago N.º '+String(o.id||'').padStart(4,'0')+'*','',
+   o.persona&&'Recibido de: '+o.persona,o.empresa&&'Empresa: '+o.empresa,'Concepto: Alquiler del auditorio','Fecha del alquiler: '+fl,h&&'Duración: '+h,
+   'Valor pagado: '+cop(o.v)+' ('+letras(o.v)+' pesos)','','Gracias por su pago.'].filter(x=>x!==''&&x!==undefined&&x!==false&&x!==null||x==='').join('\n');
+  window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank');
+ };
  $('#rp',d).onclick=()=>{document.body.classList.add('pr-rec');print()};
  addEventListener('afterprint',()=>document.body.classList.remove('pr-rec'),{once:true});
  d.onclose=()=>{d.remove();document.body.classList.remove('pr-rec')};
